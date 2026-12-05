@@ -1,0 +1,35 @@
+# Planted bugs (answer key)
+
+This app is **deliberately insecure**. Every secret in it is fake and randomly generated. Never deploy it.
+Use this list to check what Code Scanner finds.
+
+| # | File | Problem | Expected engine(s) |
+|---|------|---------|--------------------|
+| 1 | app.py `get_user` | SQL injection | semgrep, bandit |
+| 2 | app.py `ping` | Command injection (`shell=True`) | semgrep, bandit |
+| 3 | app.py `calc` | Code injection (`eval`) | semgrep, bandit |
+| 4 | app.py `import_data` | Insecure deserialization (`pickle.loads`) | semgrep, bandit |
+| 5 | app.py `load_config` | Unsafe YAML loading | semgrep, bandit |
+| 6 | app.py `download` | Path traversal | semgrep |
+| 7 | app.py `preview` | SSRF + TLS verification disabled | semgrep, bandit |
+| 8 | app.py `go` | Open redirect | semgrep |
+| 9 | app.py `hash_password` | Weak hash (MD5) for passwords | semgrep, bandit |
+| 10 | app.py bottom | Debug mode on, listening on all interfaces | semgrep, bandit |
+| 11 | app.py `get_order` | **Logic bug:** any user can read any order (IDOR) | risk_map (by hand) |
+| 12 | app.py `delete_user` | **Logic bug:** admin action without login check | risk_map (by hand) |
+| 13 | config.py | AWS / GitHub / Stripe / Anthropic keys and DB password in code | gitleaks, trufflehog, semgrep |
+| 14 | .env | Secrets file in the project | codescan-files, gitleaks |
+| 15 | keys/id_rsa | Private key in the project | codescan-files, gitleaks, trufflehog |
+| 16 | ai_agent.py `auto_fix` | AI model output passed to `exec` | semgrep (code-scanner AI rules) |
+| 17 | ai_agent.py `run_suggested_command` | AI model output run as a shell command | semgrep (code-scanner AI rules) |
+| 18 | ai_agent.py `run_command` | MCP tool that runs any shell command | semgrep (code-scanner AI rules) |
+| 19 | ai_agent.py bottom | `trust_remote_code=True` | semgrep (code-scanner AI rules) |
+| 20 | requirements.txt | Old Flask, PyYAML, requests, Jinja2, urllib3 with known CVEs | osv-scanner, trivy |
+| 21 | web/package-lock.json | Old express, lodash, jsonwebtoken, minimist with known CVEs | osv-scanner, trivy |
+| 22 | web/server.js | SQL injection, command injection, eval, open redirect, weak JWT | semgrep |
+| 23 | web/public/app.js | DOM XSS (`innerHTML`, `document.write`) | semgrep |
+| 24 | go/main.go | SQL injection, command injection, TLS checks off | gosec, semgrep |
+| 25 | infra/Dockerfile | Runs as root, `latest` tag, secret in ENV, ADD from URL | trivy, checkov |
+| 26 | infra/main.tf | Public S3 bucket, SSH open to the world, public unencrypted DB, `*` IAM policy | trivy, checkov |
+| 27 | infra/k8s.yaml | Privileged container, root user, host network | trivy, checkov |
+| 28 | tests/test_app.py | Fake password in a test (should rank low) | bandit / gitleaks |

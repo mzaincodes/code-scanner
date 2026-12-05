@@ -1,0 +1,260 @@
+# Code Scanner's own rules for AI / LLM applications and MCP servers.
+# These cover risks that general-purpose rule packs mostly miss.
+rules:
+  # ---------------------------------------------------------------- Python
+  - id: codescan.ai.llm-output-to-code-exec
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Text produced by an AI model reaches eval/exec. A prompt-injection attack can make the model
+      return malicious code, which would then run on your machine. Never execute model output: parse it
+      into a fixed set of allowed actions instead.
+    metadata:
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp-llm: "LLM05:2025 Improper Output Handling"
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      references: ["https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/"]
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $C.chat.completions.create(...)
+          - pattern: $C.completions.create(...)
+          - pattern: $C.messages.create(...)
+          - pattern: $C.responses.create(...)
+          - pattern: $C.generate_content(...)
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          - pattern: litellm.completion(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: compile(...)
+
+  - id: codescan.ai.llm-output-to-shell
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Text produced by an AI model is used in a shell / system command. A prompt-injection attack could
+      make the model output a harmful command (delete files, steal secrets). Only allow a fixed list of
+      commands and never pass model text to a shell.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp-llm: "LLM05:2025 Improper Output Handling"
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      references: ["https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/"]
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $C.chat.completions.create(...)
+          - pattern: $C.completions.create(...)
+          - pattern: $C.messages.create(...)
+          - pattern: $C.responses.create(...)
+          - pattern: $C.generate_content(...)
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          - pattern: litellm.completion(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: subprocess.$FUNC(...)
+          - pattern: asyncio.create_subprocess_shell(...)
+
+  - id: codescan.ai.llm-output-to-sql
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Text produced by an AI model is run as a database query. A prompt-injection attack could make the
+      model write a query that reads or deletes data it shouldn't. Use a read-only database user, allow
+      only safe query shapes, and pass values as parameters.
+    metadata:
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp-llm: "LLM05:2025 Improper Output Handling"
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $C.chat.completions.create(...)
+          - pattern: $C.messages.create(...)
+          - pattern: $C.responses.create(...)
+          - pattern: $C.generate_content(...)
+          - pattern: $LLM.invoke(...)
+          - pattern: ollama.chat(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $CUR.execute(...)
+          - pattern: $CUR.executemany(...)
+          - pattern: $CUR.executescript(...)
+          - pattern: $DB.raw(...)
+
+  - id: codescan.ai.mcp-tool-runs-shell
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An MCP tool runs a shell command. Tool arguments are chosen by the AI model, which can be steered by
+      prompt injection (e.g. text hidden in a web page or file it reads), so an attacker could run any
+      command on this machine. Avoid shell=True / os.system, allow-list the commands, and pass arguments as a list.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      references: ["https://modelcontextprotocol.io/specification/draft/basic/security_best_practices"]
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @$SERVER.tool(...)
+              def $FUNC(...):
+                ...
+          - pattern-inside: |
+              @$SERVER.tool(...)
+              async def $FUNC(...):
+                ...
+      - pattern-either:
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - pattern: subprocess.$M(..., shell=True, ...)
+          - pattern: asyncio.create_subprocess_shell(...)
+
+  - id: codescan.ai.mcp-tool-eval
+    languages: [python]
+    severity: ERROR
+    message: >-
+      An MCP tool evaluates code it receives. The AI model chooses tool arguments and can be steered by
+      prompt injection, so this lets an attacker run arbitrary Python on this machine.
+    metadata:
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @$SERVER.tool(...)
+              def $FUNC(...):
+                ...
+          - pattern-inside: |
+              @$SERVER.tool(...)
+              async def $FUNC(...):
+                ...
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+
+  - id: codescan.ai.trust-remote-code
+    languages: [python]
+    severity: ERROR
+    message: >-
+      trust_remote_code=True downloads and runs Python code from the model's repository. A malicious or
+      hijacked model can take over this machine. Only use it for models you fully trust, and pin an exact
+      revision (revision="<commit sha>").
+    metadata:
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp-llm: "LLM03:2025 Supply Chain"
+      confidence: HIGH
+      likelihood: LOW
+      impact: HIGH
+    pattern: $X(..., trust_remote_code=True, ...)
+
+  - id: codescan.ai.torch-load-pickle
+    languages: [python]
+    severity: WARNING
+    message: >-
+      torch.load uses pickle, which can run code hidden inside a model file. Pass weights_only=True, or
+      use the safetensors format for models you didn't create yourself.
+    metadata:
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp-llm: "LLM03:2025 Supply Chain"
+      confidence: MEDIUM
+      likelihood: LOW
+      impact: HIGH
+    patterns:
+      - pattern: torch.load(...)
+      - pattern-not: torch.load(..., weights_only=True, ...)
+
+  - id: codescan.ai.langchain-dangerous-code
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This LangChain setting lets the AI model run arbitrary Python code or make arbitrary web requests.
+      Prompt injection can turn that into full control of the machine. Run it only in an isolated sandbox.
+    metadata:
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp-llm: "LLM06:2025 Excessive Agency"
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+    pattern-either:
+      - pattern: $X(..., allow_dangerous_code=True, ...)
+      - pattern: $X(..., allow_dangerous_requests=True, ...)
+      - pattern: PythonREPLTool(...)
+      - pattern: PythonAstREPLTool(...)
+
+  # ---------------------------------------------------------- JavaScript / TypeScript
+  - id: codescan.ai.llm-output-to-code-exec-js
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Text produced by an AI model reaches eval / new Function / a shell command. A prompt-injection attack
+      can make the model output malicious code or commands, which would then run. Never execute model output.
+    metadata:
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp-llm: "LLM05:2025 Improper Output Handling"
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $C.chat.completions.create(...)
+          - pattern: $C.messages.create(...)
+          - pattern: $C.responses.create(...)
+          - pattern: $C.generateContent(...)
+          - pattern: generateText(...)
+          - pattern: $LLM.invoke(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+          - pattern: $VM.runInNewContext(...)
+          - pattern: $VM.runInThisContext(...)
+
+  - id: codescan.ai.mcp-tool-runs-shell-js
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      An MCP tool runs a shell command. Tool arguments are chosen by the AI model, which can be steered by
+      prompt injection, so an attacker could run any command on this machine. Use execFile/spawn with an
+      argument list and an allow-list of commands.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+    patterns:
+      - pattern-either:
+          - pattern-inside: $SERVER.tool(...)
+          - pattern-inside: $SERVER.registerTool(...)
+      - pattern-either:
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+          - pattern: eval(...)

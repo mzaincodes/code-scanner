@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo-shop
+  template:
+    metadata:
+      labels:
+        app: demo-shop
+    spec:
+      hostNetwork: true
+      containers:
+        - name: web
+          image: demo-shop:latest
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            allowPrivilegeEscalation: true

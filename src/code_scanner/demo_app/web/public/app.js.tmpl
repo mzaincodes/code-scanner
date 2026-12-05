@@ -1,0 +1,4 @@
+// Browser code. DELIBERATELY INSECURE demo.
+const params = new URLSearchParams(location.search);
+document.getElementById("greeting").innerHTML = "Hello " + params.get("name"); // DOM XSS
+document.write(location.hash.substring(1)); // DOM XSS
